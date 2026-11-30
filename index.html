@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stat Spinner OBS Overlay</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700;900&family=JetBrains+Mono:wght@500;700;800&display=swap');
+        
+        body {
+            font-family: 'Chakra Petch', sans-serif;
+            background-color: #050811;
+            color: #f3f4f6;
+            overflow-x: hidden;
+        }
+
+        /* Transparent body background for OBS keying */
+        body.is-transparent {
+            background-color: transparent !important;
+            background-image: none !important;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .glow-cyan {
+            box-shadow: 0 0 20px rgba(6, 182, 212, 0.4);
+        }
+        .glow-amber {
+            box-shadow: 0 0 20px rgba(245, 158, 11, 0.5);
+        }
+        
+        /* Stream Widget Backdrop */
+        .widget-panel {
+            background: rgba(10, 15, 29, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        body.is-transparent .widget-panel {
+            background: rgba(8, 12, 22, 0.92);
+        }
+
+        #bgLayer {
+            background-size: cover;          /* Fills the screen, cropping overflow */
+            background-position: center;     /* Centers the focal point of the GIF */
+            background-repeat: no-repeat;
+            filter: brightness(1.0);         /* Optional: slightly dims the GIF so your UI pops */
+        }
+    </style>
+</head>
+<body id="bodyRoot" class="min-h-screen flex flex-col justify-between p-3 sm:p-6 selection:bg-cyan-500 selection:text-black">
+    <!-- Full-page animated background layer (GIF selects) -->
+    <div id="bgLayer" class="fixed inset-0 -z-10 bg-cover bg-center bg-no-repeat transition-opacity duration-300" style="background-color:#050811;"></div>
+
+    <!-- Top Overlay Controls Bar -->
+    <header class="max-w-7xl mx-auto w-full flex items-center justify-between mb-4 px-4 py-3 rounded-2xl border border-gray-700/80 bg-gray-900/95 backdrop-blur-md shadow-xl">
+        <div class="flex items-center gap-3">
+            <div>
+                <h1 class="font-black text-2xl tracking-widest text-white uppercase flex items-center gap-3 drop-shadow-[0_0_12px_rgba(6,182,212,0.6)]">
+                    Draft Race Winner Money Wheel 
+                </h1>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2.5">
+            <!-- Transparent Background Toggle for Streamers -->
+            <button onclick="toggleTransparency()" id="transparencyBtn" class="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-600 bg-gray-800/90 hover:bg-gray-700 text-sm text-gray-200 transition-all">
+                <i data-lucide="eye" class="w-4 h-4 text-cyan-400"></i>
+                <span class="hidden sm:inline">Transparent Canvas</span>
+            </button>
+            
+            <button onclick="toggleSound()" id="soundToggleBtn" class="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-600 bg-gray-800/90 hover:bg-gray-700 text-sm text-gray-200 transition-all">
+                <i id="soundIcon" data-lucide="volume-2" class="w-4 h-4 text-amber-400"></i>
+                <span id="soundText" class="hidden sm:inline">Sound On</span>
+            </button>
+
+            <button onclick="toggleCustomize()" class="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-600 bg-gray-800/90 hover:bg-gray-700 text-sm text-gray-200 transition-all">
+                <i data-lucide="palette" class="w-4 h-4 text-purple-400"></i>
+                <span class="hidden sm:inline">Customize</span>
+            </button>
+            <button onclick="toggleParticipants()" class="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-600 bg-gray-800/90 hover:bg-gray-700 text-sm text-gray-200 transition-all">
+                <i data-lucide="users" class="w-4 h-4 text-cyan-400"></i>
+                <span class="hidden sm:inline">Values</span>
+            </button>
+            <button onclick="toggleHistory()" class="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-600 bg-gray-800/90 hover:bg-gray-700 text-sm text-gray-200 transition-all">
+                <i data-lucide="history" class="w-4 h-4 text-cyan-400"></i>
+                <span class="hidden sm:inline">History</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Widget Container -->
+    <main class="max-w-7xl mx-auto w-full grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-6 items-center flex-1">
+        
+        <!-- Left spacer (keeps wheel centered) -->
+        <div class="hidden md:block"></div>
+
+        <!-- Center: Spinning Wheel Display -->
+        <div class="flex flex-col items-center justify-center w-full">
+            <!-- Wheel (no backdrop; highlighted slice indicates the result) -->
+            <div class="relative flex flex-col items-center justify-center w-full">
+                <!-- Wheel Canvas Container -->
+                <div class="relative flex items-center justify-center my-1">
+                     
+                    <!-- High Visibility Top Pointer -->
+                    <div class="absolute -top-4 z-30 flex flex-col items-center pointer-events-none filter drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]">
+                        <div class="w-0 h-0 border-l-[22px] border-l-transparent border-r-[22px] border-r-transparent border-t-[36px] border-t-amber-400"></div>
+                        <div class="w-3 h-3 bg-white rounded-full -mt-2 border-2 border-amber-500"></div>
+                    </div>
+ 
+                    <!-- Canvas -->
+                    <canvas id="wheelCanvas" width="560" height="560" class="max-w-full h-auto cursor-pointer transition-transform duration-150 active:scale-95"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Panels (right aligned) -->
+        <div class="flex flex-col gap-4 items-end w-full justify-self-end">
+            
+            <div id="participantsPanel" class="widget-panel rounded-3xl p-5 shadow-2xl border border-gray-800/80 w-full hidden">
+                <div class="flex items-center justify-between border-b border-gray-800 pb-2 mb-3">
+                    <span class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="users" class="w-3.5 h-3.5 text-cyan-400"></i> Values on Wheel
+                    </span>
+                </div>
+                <div class="space-y-3">
+                <!-- Participants Selector -->
+                <div class="mb-4">
+                    <label class="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5">
+                        Values on Wheel
+                    </label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="flex items-center gap-2 bg-gray-950/90 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-white cursor-pointer hover:bg-gray-900 transition-all">
+                            <input type="checkbox" id="part_100" checked class="accent-cyan-400 w-4 h-4" onchange="updateWheelItems()"> 100
+                        </label>
+                        <label class="flex items-center gap-2 bg-gray-950/90 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-white cursor-pointer hover:bg-gray-900 transition-all">
+                            <input type="checkbox" id="part_0" checked class="accent-cyan-400 w-4 h-4" onchange="updateWheelItems()"> 0
+                        </label>
+                        <label class="flex items-center gap-2 bg-gray-950/90 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-white cursor-pointer hover:bg-gray-900 transition-all">
+                            <input type="checkbox" id="part_75" checked class="accent-cyan-400 w-4 h-4" onchange="updateWheelItems()"> 75
+                        </label>
+                        <label class="flex items-center gap-2 bg-gray-950/90 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-white cursor-pointer hover:bg-gray-900 transition-all">
+                            <input type="checkbox" id="part_50" checked class="accent-cyan-400 w-4 h-4" onchange="updateWheelItems()"> 50
+                        </label>
+                        <label class="flex items-center gap-2 bg-gray-950/90 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-white cursor-pointer hover:bg-gray-900 transition-all">
+                            <input type="checkbox" id="part_25" checked class="accent-cyan-400 w-4 h-4" onchange="updateWheelItems()"> 25
+                        </label>
+                        <label class="flex items-center gap-2 bg-gray-950/90 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-white cursor-pointer hover:bg-gray-900 transition-all">
+                            <input type="checkbox" id="part_50_Kratos" checked class="accent-cyan-400 w-4 h-4" onchange="updateWheelItems()"> 50 for Kratos
+                        </label>
+                    </div>
+                    <p class="text-[9px] text-gray-500 font-mono mt-1.5">Selected participants split the wheel evenly.</p>
+                </div>
+                
+                <!-- Action Controls -->
+                <div class="space-y-2.5">
+                    <p class="text-[10px] text-gray-500 font-mono">Click the wheel to spin.</p>
+
+                    <!-- Combo Macro -->
+                    <button onclick="rollAndSpinMacro()" id="macroBtn" class="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:from-amber-400 hover:to-orange-400 text-black font-black py-3 px-4 rounded-xl glow-amber transition-all active:scale-[0.98] uppercase tracking-wider text-sm mt-1">
+                        <i data-lucide="zap" class="w-5 h-5 fill-current"></i>
+                        <span>Spin</span>
+                    </button>
+                </div>
+
+                </div>
+
+            </div>
+
+            <!-- Customization Panel -->
+            <div id="customizePanel" class="widget-panel rounded-3xl p-4 shadow-2xl border border-gray-800/80 w-full hidden">
+                <div class="flex items-center justify-between border-b border-gray-800 pb-2 mb-3">
+                    <span class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="palette" class="w-3.5 h-3.5 text-purple-400"></i> Customize
+                    </span>
+                </div>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Background GIF</label>
+                        <div id="bgSelectGroup" class="grid grid-cols-2 gap-2">
+                            <button data-bg="0" onclick="selectBackground(0)" class="bg-btn px-2 py-1.5 rounded-lg border border-gray-700 bg-gray-900/80 text-[11px] text-gray-300 hover:bg-gray-800 transition-all">None</button>
+                            <button data-bg="1" onclick="selectBackground(1)" class="bg-btn px-2 py-1.5 rounded-lg border border-gray-700 bg-gray-900/80 text-[11px] text-gray-300 hover:bg-gray-800 transition-all">Cat Cafe</button>
+                            <button data-bg="2" onclick="selectBackground(2)" class="bg-btn px-2 py-1.5 rounded-lg border border-gray-700 bg-gray-900/80 text-[11px] text-gray-300 hover:bg-gray-800 transition-all">BBQ and Foot Massage</button>
+                            <button data-bg="3" onclick="selectBackground(3)" class="bg-btn px-2 py-1.5 rounded-lg border border-gray-700 bg-gray-900/80 text-[11px] text-gray-300 hover:bg-gray-800 transition-all">Wright64</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Static image on wheel hub</label>
+                        <button onclick="toggleCenterImage()" id="centerImgToggleBtn" class="px-2.5 py-1 rounded-lg border border-gray-700 bg-gray-900/80 text-[11px] text-gray-300 hover:bg-gray-800 transition-all">Off</button>
+                    </div>
+                    <p class="text-[9px] text-gray-600 font-mono">Selections are saved to this browser/OBS source.</p>
+                </div>
+            </div>
+
+            <!-- Mini Live Log Widget -->
+            <div id="historyPanel" class="widget-panel rounded-3xl p-4 shadow-2xl border border-gray-800/80 w-full hidden">
+                <div class="flex items-center justify-between border-b border-gray-800 pb-2 mb-2">
+                    <span class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="history" class="w-3.5 h-3.5 text-cyan-400"></i> Stream History
+                    </span>
+                    <button onclick="clearHistory()" class="text-[10px] text-gray-500 hover:text-red-400 font-mono">CLEAR</button>
+                </div>
+                <div id="miniHistoryList" class="space-y-1.5 max-h-[110px] overflow-y-auto pr-1">
+                    <!-- Dynamic mini logs inserted here -->
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Application Script -->
+    <script>
+        /* ==========================================================================
+           STAT SLICE WEIGHT CONFIGURATION (EDIT WEIGHTS & STATS HERE)
+           ==========================================================================
+           - Weight values are decimal percentages (e.g. 0.05 = 5%).
+           - MOV and CON are defaulted to 0.05 (5% weight each).
+           - Remaining 7 stats are defaulted to 0.12857 (~12.85% each).
+           - Total weights should ideally sum up to 1.0 (100%).
+           ========================================================================== */
+        const PARTICIPANTS = [
+            { id: '100',  label: '100',  color: '#a968d9', textColor: '#fffeff' },
+            { id: '0', label: '0', color: '#C92A2A', textColor: '#FFFFFF' },
+            { id: '75', label: '75', color: '#F59F00', textColor: '#1A1A1A' },
+            { id: '50', label: '50', color: '#2B8A3E', textColor: '#FFFFFF' },
+            { id: '25', label: '25', color: '#4DABF7', textColor: '#0B192C' },
+            { id: '50_Kratos', label: '50 for Kratos', color: '#1864AB', textColor: '#FFFFFF' }
+        ];
+
+        let WHEEL_ITEMS = PARTICIPANTS.map(p => ({ ...p, weight: 1 / PARTICIPANTS.length }));
+
+        function updateWheelItems() {
+            const checked = PARTICIPANTS.filter(p => {
+                const el = document.getElementById('part_' + p.id);
+                return el && el.checked;
+            });
+            const list = checked.length ? checked : PARTICIPANTS;
+            const n = list.length;
+            WHEEL_ITEMS = list.map(p => ({ ...p, weight: 1 / n }));
+            selectedStatIndex = null;
+            currentLandedStat = null;
+            drawWheel();
+        }
+
+        /* ==========================================================================
+           GLOBAL ENGINE STATE
+           ========================================================================== */
+        let canvas, ctx;
+        let soundEnabled = true;
+        let isTransparent = false;
+        let audioCtx = null;
+        let isSpinning = false;
+        
+        let currentAngle = 0;
+        let startAngle = 0;
+        let targetAngle = 0;
+        let spinStartTime = 0;
+        let spinDuration = 0;
+        let selectedStatIndex = null;
+        
+        let currentRolledValue = null;
+        let currentLandedStat = null;
+        let historyLogs = [];
+
+/* ==========================================================================
+   CUSTOMIZATION CONFIG
+   ========================================================================== */
+const BG_GIFS = [
+    null,
+    '07_-_Eat_If_You_Can_Catch_Ramen.gif',
+    '12_-_Jones_BBQ_and_Foot_Massage_Ramen.gif',
+    'wright64_twitch.gif'
+];
+const CENTER_IMAGE_SRC = '14_-_knightdumbell_KaffeKaii_-_sans.png';
+
+let selectedBgIndex = 0;
+let centerImageEnabled = true;
+let centerImageObj = null;
+let centerImageLoaded = false;
+
+        /* ==========================================================================
+           AUDIO SYNTHESIZER (WEB AUDIO API)
+           ========================================================================== */
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) audioCtx = new AudioContext();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playClickSound() {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (!audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(450, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.03);
+                gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.03);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.03);
+            } catch (e) {}
+        }
+
+        function playWinSound() {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (!audioCtx) return;
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.07);
+                    gain.gain.setValueAtTime(0.18, audioCtx.currentTime + idx * 0.07);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.07 + 0.25);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + idx * 0.07);
+                    osc.stop(audioCtx.currentTime + idx * 0.07 + 0.25);
+                });
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const soundIcon = document.getElementById('soundIcon');
+            const soundText = document.getElementById('soundText');
+            if (soundEnabled) {
+                soundIcon.setAttribute('data-lucide', 'volume-2');
+                soundText.textContent = 'Sound On';
+            } else {
+                soundIcon.setAttribute('data-lucide', 'volume-x');
+                soundText.textContent = 'Muted';
+            }
+            lucide.createIcons();
+        }
+
+        function toggleTransparency() {
+            isTransparent = !isTransparent;
+            document.body.classList.toggle('is-transparent', isTransparent);
+        }
+
+        /* ==========================================================================
+           CUSTOMIZATION: BACKGROUNDS & CENTER IMAGE
+           ========================================================================== */
+        function loadCenterImage() {
+            if (centerImageObj) return;
+            centerImageObj = new Image();
+            centerImageObj.onload = () => { centerImageLoaded = true; drawWheel(); };
+            centerImageObj.onerror = () => { centerImageLoaded = false; };
+            centerImageObj.src = CENTER_IMAGE_SRC;
+        }
+
+        function selectBackground(idx) {
+            selectedBgIndex = idx;
+            applyBackground();
+            updateBgButtons();
+            saveCustomization();
+        }
+
+        function applyBackground() {
+            const layer = document.getElementById('bgLayer');
+            const src = BG_GIFS[selectedBgIndex];
+            if (!src) {
+                layer.style.backgroundImage = '';
+                layer.style.opacity = '0';
+                document.body.style.backgroundColor = '#050811';
+            } else {
+                layer.style.backgroundImage = `url("${src}")`;
+                layer.style.opacity = '1';
+                document.body.style.backgroundColor = 'transparent';
+            }
+        }
+
+        function updateBgButtons() {
+            document.querySelectorAll('.bg-btn').forEach(btn => {
+                const i = parseInt(btn.getAttribute('data-bg'));
+                if (i === selectedBgIndex) {
+                    btn.classList.add('border-purple-500', 'text-purple-300', 'bg-purple-500/10');
+                    btn.classList.remove('border-gray-700', 'text-gray-300');
+                } else {
+                    btn.classList.remove('border-purple-500', 'text-purple-300', 'bg-purple-500/10');
+                    btn.classList.add('border-gray-700', 'text-gray-300');
+                }
+            });
+        }
+
+        function toggleCustomize() {
+            const panel = document.getElementById('customizePanel');
+            if (panel) panel.classList.toggle('hidden');
+        }
+        function toggleParticipants() {
+            const panel = document.getElementById('participantsPanel');
+            if (panel) panel.classList.toggle('hidden');
+        }
+        function toggleHistory() {
+            const panel = document.getElementById('historyPanel');
+            if (panel) panel.classList.toggle('hidden');
+        }
+
+        function toggleCenterImage() {
+            centerImageEnabled = !centerImageEnabled;
+            if (centerImageEnabled) loadCenterImage();
+            updateCenterImgButton();
+            saveCustomization();
+            drawWheel();
+        }
+
+        function updateCenterImgButton() {
+            const btn = document.getElementById('centerImgToggleBtn');
+            if (centerImageEnabled) {
+                btn.textContent = 'On';
+                btn.classList.add('border-purple-500', 'text-purple-300', 'bg-purple-500/10');
+                btn.classList.remove('border-gray-700', 'text-gray-300');
+            } else {
+                btn.textContent = 'Off';
+                btn.classList.remove('border-purple-500', 'text-purple-300', 'bg-purple-500/10');
+                btn.classList.add('border-gray-700', 'text-gray-300');
+            }
+        }
+
+        function saveCustomization() {
+            try {
+                localStorage.setItem('tabwheel_bg', String(selectedBgIndex));
+                localStorage.setItem('tabwheel_centerImg', centerImageEnabled ? '1' : '0');
+            } catch (e) {}
+        }
+
+        function loadCustomization() {
+            try {
+                const bg = localStorage.getItem('tabwheel_bg');
+                if (bg !== null) selectedBgIndex = parseInt(bg) || 0;
+                const ci = localStorage.getItem('tabwheel_centerImg');
+                if (ci !== null) centerImageEnabled = ci === '1';
+            } catch (e) {}
+            // URL params override (for OBS)
+            const params = new URLSearchParams(window.location.search);
+            if (params.has('bg')) selectedBgIndex = parseInt(params.get('bg')) || 0;
+            if (params.has('img')) centerImageEnabled = params.get('img') === '1';
+
+            if (centerImageEnabled) loadCenterImage();
+            applyBackground();
+            updateBgButtons();
+            updateCenterImgButton();
+        }
+
+        /* ==========================================================================
+           CANVAS & WHEEL RENDERER
+           ========================================================================== */
+        function initCanvas() {
+            canvas = document.getElementById('wheelCanvas');
+            ctx = canvas.getContext('2d');
+
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = 560 * dpr;
+            canvas.height = 560 * dpr;
+            ctx.scale(dpr, dpr);
+
+            canvas.onclick = () => { if (!isSpinning) spinWheelOnly(); };
+            drawWheel();
+        }
+
+        function drawWheel() {
+
+            const width = 560;
+            const height = 560;
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const outerRadius = 250;
+            const innerRadius = 65;
+
+            ctx.clearRect(0, 0, width, height);
+
+            let accumulatedAngle = currentAngle;
+
+            WHEEL_ITEMS.forEach((stat, index) => {
+                const sliceAngle = stat.weight * (Math.PI * 2);
+                const start = accumulatedAngle;
+                const end = accumulatedAngle + sliceAngle;
+                const isHighlighted = (selectedStatIndex === index);
+
+                // Draw Arc Slice
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, outerRadius, start, end);
+                ctx.closePath();
+
+                ctx.fillStyle = stat.color;
+                ctx.fill();
+
+                if (isHighlighted) {
+                    ctx.lineWidth = 6;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.stroke();
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                    ctx.fill();
+                } else {
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = '#050811';
+                    ctx.stroke();
+                }
+                ctx.restore();
+
+                // Draw Label
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                const midAngle = start + sliceAngle / 2;
+                ctx.rotate(midAngle);
+
+                const textDistance = (outerRadius + innerRadius) / 2;
+                ctx.translate(textDistance, 0);
+                // ctx.rotate(Math.PI / 2);
+
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.font = '900 30px "Chakra Petch", sans-serif';
+                ctx.fillStyle = stat.textColor;
+                ctx.fillText(stat.label, 0, 0);
+                ctx.restore();
+                accumulatedAngle = end;
+            });
+
+            // Outer Outer Ring
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, outerRadius, 0, Math.PI * 2);
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.stroke();
+            ctx.restore();
+
+            // Hub
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, innerRadius, 0, Math.PI * 2);
+            ctx.fillStyle = '#080c16';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#38bdf8';
+            ctx.stroke();
+
+            if (centerImageEnabled && centerImageLoaded && centerImageObj) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, innerRadius - 2, 0, Math.PI * 2);
+                ctx.clip();
+                ctx.drawImage(centerImageObj, centerX - (innerRadius - 2), centerY - (innerRadius - 2), (innerRadius - 2) * 2, (innerRadius - 2) * 2);
+                ctx.restore();
+            } else {
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = 'bold 16px JetBrains Mono';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('TAB', centerX, centerY);
+            }
+            ctx.restore();
+        }
+
+        function getStatAtPointer(angle) {
+            const pointerAngle = (Math.PI * 1.5);
+            let normalized = (pointerAngle - (angle % (Math.PI * 2))) % (Math.PI * 2);
+            if (normalized < 0) normalized += Math.PI * 2;
+
+            let currentAcc = 0;
+            for (let i = 0; i < WHEEL_ITEMS.length; i++) {
+                const sliceAngle = WHEEL_ITEMS[i].weight * (Math.PI * 2);
+                if (normalized >= currentAcc && normalized < currentAcc + sliceAngle) {
+                    return { stat: WHEEL_ITEMS[i], index: i };
+                }
+                currentAcc += sliceAngle;
+            }
+            return { stat: WHEEL_ITEMS[0], index: 0 };
+        }
+
+        /* ==========================================================================
+           STAT ROLLER & CONTROLS
+           ========================================================================== */
+        function generateStatValue(baseVal) {
+            return Math.floor(Math.random() * baseVal) + 1;
+        }
+
+        function setQuickInput(val) {
+            document.getElementById('baseNumber').value = val;
+        }
+
+        let lastPlayedSliceIndex = -1;
+
+        function animateSpin(now) {
+            if (!spinStartTime) spinStartTime = now;
+            const elapsed = now - spinStartTime;
+            const progress = Math.min(elapsed / spinDuration, 1);
+            const easeOut = 1 - Math.pow(1 - progress, 3);
+
+            currentAngle = startAngle + (targetAngle - startAngle) * easeOut;
+
+            const currentPointerStat = getStatAtPointer(currentAngle);
+            if (currentPointerStat.index !== lastPlayedSliceIndex) {
+                playClickSound();
+                lastPlayedSliceIndex = currentPointerStat.index;
+            }
+
+            drawWheel();
+
+            if (progress < 1) {
+                requestAnimationFrame(animateSpin);
+            } else {
+                isSpinning = false;
+                selectedStatIndex = currentPointerStat.index;
+                currentLandedStat = currentPointerStat.stat;
+                drawWheel();
+                playWinSound();
+                onSpinComplete();
+            }
+        }
+
+        function startSpinProcess() {
+            if (isSpinning) return;
+            initAudio();
+            isSpinning = true;
+            selectedStatIndex = null;
+            spinStartTime = 0;
+            
+            spinDuration = 3200 + Math.random() * 1200;
+            const extraRotations = (5 + Math.random() * 3) * (Math.PI * 2);
+            startAngle = currentAngle;
+            targetAngle = startAngle + extraRotations + (Math.random() * Math.PI * 2);
+
+            disableButtons(true);
+            requestAnimationFrame(animateSpin);
+        }
+
+        function disableButtons(disable) {
+            ['macroBtn'].forEach(id => {
+                const el = document.getElementById(id);
+                el.disabled = disable;
+                el.style.opacity = disable ? '0.5' : '1';
+            });
+        }
+
+        function rollStatOnly() {
+            if (isSpinning) return;
+            initAudio();
+            const _bn = document.getElementById('baseNumber');
+            const inputNum = _bn ? (parseInt(_bn.value) || 10) : 10;
+            currentRolledValue = generateStatValue(inputNum);
+            playClickSound();
+
+            const _rvd = document.getElementById('rolledValueDisplay');
+            if (_rvd) _rvd.textContent = `${currentRolledValue}`;
+            addMiniHistory(inputNum, currentRolledValue, currentLandedStat ? currentLandedStat.label : '--');
+        }
+
+        function spinWheelOnly() {
+            if (isSpinning) return;
+            startSpinProcess();
+        }
+
+        function rollAndSpinMacro() {
+            if (isSpinning) return;
+            const _bn = document.getElementById('baseNumber');
+            const inputNum = _bn ? (parseInt(_bn.value) || 10) : 10;
+            currentRolledValue = generateStatValue(inputNum);
+            const _rvd = document.getElementById('rolledValueDisplay');
+            if (_rvd) _rvd.textContent = `${currentRolledValue}`;
+            startSpinProcess();
+        }
+
+        function onSpinComplete() {
+            disableButtons(false);
+            if (currentLandedStat) {
+                const _rsd = document.getElementById('rolledStatDisplay');
+                if (_rsd) _rsd.textContent = currentLandedStat.label;
+                const _scb = document.getElementById('statCategoryBadge');
+                if (_scb) _scb.style.backgroundColor = currentLandedStat.color;
+            }
+            const _bn = document.getElementById('baseNumber');
+            const inputNum = _bn ? (parseInt(_bn.value) || 10) : 10;
+            addMiniHistory(inputNum, currentRolledValue !== null ? currentRolledValue : '--', currentLandedStat ? currentLandedStat.label : '--');
+        }
+
+        function addMiniHistory(inputVal, rolledValue, statLanded) {
+            const container = document.getElementById('miniHistoryList');
+            const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+            const logHtml = `
+                <div class="flex items-center justify-between text-[11px] font-mono bg-gray-950/70 px-2 py-1 rounded border border-gray-800">
+                    <span class="text-gray-500">${timeStr}</span>
+                    <span class="text-amber-400 font-bold">${statLanded}</span>
+                </div>
+            `;
+            
+            container.insertAdjacentHTML('afterbegin', logHtml);
+            if (container.children.length > 10) container.removeChild(container.lastChild);
+        }
+
+        function clearHistory() {
+            document.getElementById('miniHistoryList').innerHTML = '';
+        }
+
+        window.onload = function() {
+            lucide.createIcons();
+            loadCustomization();
+            initCanvas();
+        };
+    </script>
+</body>
+</html>
